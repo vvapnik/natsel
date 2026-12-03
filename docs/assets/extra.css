@@ -7,3 +7,43 @@
 .ns-diagram { width: 100%; height: 70vh; min-height: 420px; border: 1px solid var(--md-default-fg-color--lightest); border-radius: .5rem; }
 @media (max-width: 600px) { .ns-hero h1 { font-size: 1.8rem; } .ns-diagram { height: 60vh; } }
 .md-typeset .md-button--primary.ns-accent { background-color: var(--md-accent-fg-color); border-color: var(--md-accent-fg-color); }
+
+/* ---------- /lab/ (TASK-70.11) ---------- */
+.ns-lab { --ns-c1: #2f7d4f; --ns-c2: #3b6fb6; --ns-c3: #c0782b; --ns-c4: #8a4fb0; --ns-c5: #b6455b; --ns-c0: #8a8780;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin: 1.5rem 0; font-variant-numeric: tabular-nums; }
+.ns-lab-muted { color: var(--md-default-fg-color--light); }
+.ns-lab-card { border: 1px solid var(--md-default-fg-color--lightest); border-radius: .5rem; padding: 1rem 1.2rem; }
+.md-typeset .ns-lab-card h3 { margin: 0 0 .6rem; font-size: 1rem; }
+.ns-lab-you { display: grid; gap: .5rem; }
+.ns-lab-you strong { font-size: 1.15rem; }
+.ns-lab-genes { display: flex; flex-wrap: wrap; gap: .4rem .9rem; }
+.ns-lab-gene { display: inline-flex; align-items: center; gap: .35rem; }
+.ns-lab-chip { display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.35rem; padding: 0 .25rem; border-radius: 4px;
+  color: #fff; font-size: .75rem; font-weight: 700; background: var(--ns-c0); }
+.ns-lab-chip.a1 { background: var(--ns-c1); } .ns-lab-chip.a2 { background: var(--ns-c2); } .ns-lab-chip.a3 { background: var(--ns-c3); }
+.ns-lab-stack { display: flex; gap: 2px; height: 1.9rem; }
+.ns-lab-seg { display: grid; place-items: center; color: #fff; font-size: .75rem; font-weight: 600; border-radius: 4px; min-width: 3px; }
+.ns-lab-seg.you { outline: 2px solid var(--md-default-fg-color); outline-offset: 1px; }
+.ns-lab-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin-top: .6rem; font-size: .8rem; }
+.ns-lab-dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; margin-right: .35rem; vertical-align: baseline; }
+.s1 { background: var(--ns-c1); } .s2 { background: var(--ns-c2); } .s3 { background: var(--ns-c3); } .s4 { background: var(--ns-c4); } .s5 { background: var(--ns-c5); } .s0 { background: var(--ns-c0); }
+.ns-lab-scroll { overflow-x: auto; }
+.md-typeset .ns-lab table:not([class]) { display: table; font-size: .78rem; margin: 0; }
+.md-typeset .ns-lab table:not([class]) td { vertical-align: middle; }
+.ns-lab .num { text-align: right; white-space: nowrap; }
+.ns-lab-gene-row td { font-weight: 700; background: var(--md-code-bg-color); }
+.ns-lab-ci { position: relative; width: 9rem; height: 1rem; }
+.ns-lab-ci .axis { position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--md-default-fg-color--lightest); }
+.ns-lab-ci .range { position: absolute; top: 30%; height: 40%; border-radius: 3px; background: var(--md-default-fg-color--lighter); }
+.ns-lab-ci .point { position: absolute; top: 50%; width: .55rem; height: .55rem; margin: -.275rem 0 0 -.275rem; border-radius: 50%;
+  background: var(--md-default-fg-color); box-shadow: 0 0 0 2px var(--md-default-bg-color); }
+.ns-lab .up { color: #2f7d4f; } .ns-lab .down { color: #b6455b; }
+[data-md-color-scheme="slate"] .ns-lab .up { color: #5cc48a; } [data-md-color-scheme="slate"] .ns-lab .down { color: #f2a7b4; }
+.ns-lab-card { min-width: 0; }
+.ns-lab .show-sm { display: none; }
+@media (max-width: 600px) {
+  .ns-lab-ci { width: 3.5rem; } .ns-lab .hide-sm { display: none; }
+  .ns-lab .show-sm { display: block; font-size: .65rem; color: var(--md-default-fg-color--light); }
+  .ns-lab-card { padding: .8rem .7rem; }
+  .md-typeset .ns-lab table:not([class]) td, .md-typeset .ns-lab table:not([class]) th { padding: .5em .45em; }
+}

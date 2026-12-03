@@ -14,6 +14,7 @@
 
 export const ENDPOINT = "/natsel/e";
 export const STATS_PATH = "/natsel/stats";
+export const LAB_PATH = "/natsel/lab";
 export const MAX_BODY = 4096; // bytes of one client beacon
 export const MAX_EVENTS = 40; // metrics in one beacon
 
@@ -187,4 +188,63 @@ export function aggregate(rows, dim = "") {
     }
   }
   return { species, alleles };
+}
+
+// ---------- leaderboard ----------
+
+export const DEFAULT_GOAL = "click:github";
+export const isGoal = (s) => typeof s === "string" && /^click:[a-z0-9-]{1,24}$/.test(s);
+
+/** 95% Wilson score interval of x successes in n trials: honest with the small numbers of a POC. */
+export function wilson(x, n, z = 1.96) {
+  if (!(n > 0)) return { rate: null, low: null, high: null };
+  const p = x / n;
+  const z2 = z * z;
+  const d = 1 + z2 / n;
+  const center = (p + z2 / (2 * n)) / d;
+  const half = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / d;
+  return { rate: p, low: Math.max(0, center - half), high: Math.min(1, center + half) };
+}
+
+/**
+ * Allele leaderboard from aggregate().alleles (without a dim): conversion = goal clicks per view of the species
+ * carrying the allele. `lift` is relative to allele 0 (the default) of the same gene. Sorted by gene, then allele.
+ */
+export function leaderboard(alleles, goal = DEFAULT_GOAL) {
+  const out = [];
+  for (const gene of Object.keys(alleles).sort()) {
+    const byAllele = alleles[gene];
+    const base = byAllele["0"];
+    const baseRate = base?.view ? (base[goal] ?? 0) / base.view : null;
+    for (const allele of Object.keys(byAllele).sort((a, b) => a - b)) {
+      const m = byAllele[allele];
+      const views = m.view ?? 0;
+      const conversions = m[goal] ?? 0;
+      const w = wilson(conversions, views);
+      out.push({
+        gene,
+        allele: Number(allele),
+        views,
+        shown: m.shown ?? 0,
+        conversions,
+        ...w,
+        lift: allele !== "0" && baseRate > 0 && w.rate !== null ? w.rate / baseRate - 1 : null,
+      });
+    }
+  }
+  return out;
+}
+
+/** Species totals from aggregate().species (without a dim) with the goal's conversion rate. */
+export function speciesTotals(species, goal = DEFAULT_GOAL) {
+  return Object.entries(species)
+    .map(([id, m]) => ({ id, views: m.view ?? 0, conversions: m[goal] ?? 0, ...wilson(m[goal] ?? 0, m.view ?? 0) }))
+    .sort((a, b) => b.views - a.views);
+}
+
+/** Time series from rows with a `bucket` column: series[species][bucket][metric]. */
+export function series(rows) {
+  const out = {};
+  for (const r of rows) bump(out, [r.species, r.bucket, r.metric], Number(r.n) || 0);
+  return out;
 }

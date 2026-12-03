@@ -279,3 +279,79 @@ test("Worker: no D1 binding -> pages still render, beacons are accepted and drop
   assert.equal((await breeder.fetch(post({ p: "/", e: ["click:github"] }), env, ctx)).status, 204);
   await ctx.done();
 });
+
+// ---------- leaderboard, series, public lab (TASK-70.11) ----------
+
+import { leaderboard, series, speciesTotals, wilson } from "../src/events-core.js";
+import { colorSlots, parseGenotype } from "../docs/assets/js/natsel-lab.js";
+
+test("wilson: interval around the rate, null without trials", () => {
+  const w = wilson(10, 100);
+  assert.equal(w.rate, 0.1);
+  assert.ok(w.low > 0.05 && w.low < 0.1 && w.high > 0.1 && w.high < 0.18, JSON.stringify(w));
+  assert.deepEqual(wilson(0, 0), { rate: null, low: null, high: null });
+  assert.equal(wilson(0, 50).low, 0);
+});
+
+test("leaderboard: conversion per view, lift against allele 0 of the same gene", () => {
+  const rows = leaderboard({
+    "hero.cta": { 0: { view: 100, "click:github": 2, shown: 90 }, 1: { view: 100, "click:github": 4 } },
+    "a.b": { 0: { view: 0 } },
+  });
+  assert.deepEqual(rows.map((r) => [r.gene, r.allele]), [["a.b", 0], ["hero.cta", 0], ["hero.cta", 1]]);
+  const [, base, better] = rows;
+  assert.equal(base.lift, null);
+  assert.equal(base.shown, 90);
+  assert.equal(better.rate, 0.04);
+  assert.ok(Math.abs(better.lift - 1) < 1e-9);
+  assert.equal(rows[0].rate, null);
+  const totals = speciesTotals({ a: { view: 10, "click:x": 1 }, b: { view: 20 } }, "click:x");
+  assert.deepEqual(totals.map((t) => [t.id, t.conversions]), [["b", 0], ["a", 1]]);
+  assert.deepEqual(series([{ species: "a", bucket: "2026-12-01", metric: "view", n: 3 }]), { a: { "2026-12-01": { view: 3 } } });
+});
+
+test("lab page helpers: colours follow the species id, genotype parsing", () => {
+  const slots = colorSlots([{ id: "sp-b" }, { id: "sp-a" }]);
+  assert.equal(slots.get("sp-a"), 1);
+  assert.equal(slots.get("sp-b"), 2);
+  assert.deepEqual(parseGenotype("hero.cta=1;x.y=bad;a.b=0"), { "hero.cta": 1, "a.b": 0 });
+});
+
+test("Worker: stats with group=day has series, leaderboard and totals; bad group or goal -> 400", async () => {
+  const env = fakeEnv();
+  const ctx = fakeCtx();
+  await breeder.fetch(page("/"), env, ctx);
+  await breeder.fetch(post({ p: "/", e: ["click:github", "click:concept"] }), env, ctx);
+  await ctx.done();
+  const auth = { headers: { Authorization: "Bearer stats-token" } };
+  const url = "https://natsel.test/natsel/stats";
+  const body = await (await breeder.fetch(new Request(`${url}?group=day`, auth), env, ctx)).json();
+  const [sp] = Object.keys(body.species);
+  assert.equal(body.goal, "click:github");
+  assert.equal(Object.values(body.series[sp])[0].view, 1);
+  assert.equal(body.totals[0].conversions, 1);
+  assert.ok(body.leaderboard.some((r) => r.gene === "hero.cta" && r.views === 1 && r.conversions === 1));
+  const concept = await (await breeder.fetch(new Request(`${url}?goal=click:concept`, auth), env, ctx)).json();
+  assert.equal(concept.totals[0].conversions, 1);
+  assert.equal((await breeder.fetch(new Request(`${url}?group=week`, auth), env, ctx)).status, 400);
+  assert.equal((await breeder.fetch(new Request(`${url}?goal=view`, auth), env, ctx)).status, 400);
+});
+
+test("Worker: public /natsel/lab has the distribution and the leaderboard, nothing per visitor", async () => {
+  const env = fakeEnv();
+  const ctx = fakeCtx();
+  await breeder.fetch(page("/"), env, ctx);
+  await breeder.fetch(post({ p: "/", e: ["click:github", "gene:hero.cta"] }), env, ctx);
+  await ctx.done();
+  const res = await breeder.fetch(new Request("https://natsel.test/natsel/lab"), env, ctx);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("Cache-Control"), /public/);
+  const body = await res.json();
+  assert.deepEqual(body.distribution.map((s) => s.id), ["sp-a", "sp-b"]);
+  assert.equal(body.days, 30);
+  const cta = body.leaderboard.find((r) => r.gene === "hero.cta" && r.views === 1);
+  assert.equal(cta.conversions, 1);
+  assert.equal(cta.shown, 1);
+  assert.ok(!JSON.stringify(body).includes("1.2.3.4"));
+  assert.equal((await breeder.fetch(new Request("https://natsel.test/natsel/lab", { method: "POST" }), env, ctx)).status, 405);
+});

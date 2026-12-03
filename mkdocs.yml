@@ -38,6 +38,8 @@ extra_javascript:
     type: module
   - path: assets/js/natsel-events.js
     type: module
+  - path: assets/js/natsel-lab.js
+    type: module
 
 markdown_extensions:
   - admonition
@@ -54,6 +56,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Why natsel: why.md
+  - Lab: lab.md
   - Concept:
       - Model: concept/model.md
       - natsel vs A/B testing: concept/vs-ab.md

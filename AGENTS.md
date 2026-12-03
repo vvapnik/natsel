@@ -28,7 +28,9 @@ Notes for AI coding agents working in this repository.
   dimension and value. Collected without consent, so never store an IP, a User-Agent, a visitor id, a full URL or a
   time finer than an hour; dimensions keep only derived values. The Breeder counts `view` per served page; clients
   send other metrics to `POST /natsel/e` (same origin only), whose species always comes from `assign()`.
-  `GET /natsel/stats` (Bearer `STATS_TOKEN`) exports sums by species and allele. Local: `wrangler d1 migrations apply
+  `GET /natsel/stats` (Bearer `STATS_TOKEN`) exports sums by species and allele, the allele leaderboard (Wilson
+  intervals, lift vs allele 0) and daily series; the control panel's Statistics tab reads it. `GET /natsel/lab` is
+  the public summary behind the `/lab/` page. Local: `wrangler d1 migrations apply
   natsel-events --local`, `STATS_TOKEN` in `.dev.vars`.
 - Gene registration (TASK-70.16): genes are registered from the code, never by hand or by a skill.
   `scripts/scan-genes.mjs` scans the built `site/` (`data-gene` HTML and `gene("x.y", [...])` calls) and fails the

@@ -4,7 +4,21 @@
 // Fail safe: statistics never break a page. Without the EVENTS binding nothing is recorded.
 
 import { isBot } from "./breeder-core.js";
-import { aggregate, dimsOf, isHour, isPrefetch, knownGenes, parseBeacon, rowsFor, utcHour } from "./events-core.js";
+import {
+  DEFAULT_GOAL,
+  aggregate,
+  dimsOf,
+  isGoal,
+  isHour,
+  isPrefetch,
+  knownGenes,
+  leaderboard,
+  parseBeacon,
+  rowsFor,
+  series,
+  speciesTotals,
+  utcHour,
+} from "./events-core.js";
 
 const UPSERT =
   "INSERT INTO stats (hour, population, species, genotype, metric, dim, value, n) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
@@ -129,8 +143,10 @@ const json = (body, status = 200) =>
   });
 
 /**
- * GET /natsel/stats?population=default&from=YYYY-MM-DDTHH&to=YYYY-MM-DDTHH&dim=country
+ * GET /natsel/stats?population=default&from=YYYY-MM-DDTHH&to=YYYY-MM-DDTHH&dim=country&group=day&goal=click:github
  * Bearer STATS_TOKEN. `from` inclusive (default: 7 days ago), `to` exclusive (default: next hour), `dim` optional.
+ * `group` (day|hour) adds `series[species][bucket][metric]` of the totals. Without a dim the answer also has the
+ * allele `leaderboard` and species `totals` for `goal` (default: the GOAL variable, else click:github).
  * For the selection Cron (TASK-70.10) and the panel (TASK-70.11).
  */
 export async function handleStats(request, env, now = Date.now()) {
@@ -146,11 +162,75 @@ export async function handleStats(request, env, now = Date.now()) {
   if (dim && !["country", "device", "source", "utm", "lang", "path"].includes(dim)) {
     return json({ error: "unknown dim" }, 400);
   }
+  const group = q.get("group") || "";
+  if (group && group !== "day" && group !== "hour") return json({ error: "group must be day or hour" }, 400);
+  const goal = q.get("goal") || env.GOAL || DEFAULT_GOAL;
+  if (!isGoal(goal)) return json({ error: "goal must be click:<name>" }, 400);
   const { results } = await env.EVENTS.prepare(
     "SELECT species, genotype, metric, value, SUM(n) AS n FROM stats " +
       "WHERE population = ? AND hour >= ? AND hour < ? AND dim = ? GROUP BY species, genotype, metric, value",
   )
     .bind(population, from, to, dim)
     .all();
-  return json({ population, from, to, dim: dim || null, ...aggregate(results, dim) });
+  const agg = aggregate(results, dim);
+  const out = { population, from, to, dim: dim || null, goal, ...agg };
+  if (!dim) Object.assign(out, { leaderboard: leaderboard(agg.alleles, goal), totals: speciesTotals(agg.species, goal) });
+  if (group) {
+    const len = group === "day" ? 10 : 13;
+    const { results: rows } = await env.EVENTS.prepare(
+      `SELECT species, substr(hour, 1, ${len}) AS bucket, metric, SUM(n) AS n FROM stats ` +
+        "WHERE population = ? AND hour >= ? AND hour < ? AND dim = '' GROUP BY species, bucket, metric",
+    )
+      .bind(population, from, to)
+      .all();
+    out.group = group;
+    out.series = series(rows);
+  }
+  return json(out);
+}
+
+const LAB_DAYS = 30;
+const LAB_TTL = 300; // seconds the public lab summary stays in the edge cache
+
+/**
+ * GET /natsel/lab: public, read-only summary for the /lab/ page. Aggregates of the last 30 days (allele leaderboard,
+ * species totals) and the current distribution from KV. Never per visitor; the page itself knows the visitor's species.
+ */
+export async function handleLab(request, env, ctx, now = Date.now()) {
+  if (request.method !== "GET") return empty(405);
+  const population = env.POPULATION || "default";
+  const goal = isGoal(env.GOAL) ? env.GOAL : DEFAULT_GOAL;
+  const key = new Request(`${new URL(request.url).origin}/natsel/lab?__p=${encodeURIComponent(population)}`);
+  const hit = await caches.default.match(key);
+  if (hit) return hit;
+
+  const snapshot = await env.DISTRIBUTIONS.get(`population:${population}`, { type: "json", cacheTtl: 30 }).catch(() => null);
+  const from = utcHour(now - LAB_DAYS * 24 * 3600 * 1000);
+  const to = utcHour(now + 3600 * 1000);
+  let agg = { species: {}, alleles: {} };
+  if (env.EVENTS) {
+    const { results } = await env.EVENTS.prepare(
+      "SELECT species, genotype, metric, value, SUM(n) AS n FROM stats " +
+        "WHERE population = ? AND hour >= ? AND hour < ? AND dim = '' AND (metric IN ('view', ?) OR metric LIKE 'gene:%') " +
+        "GROUP BY species, genotype, metric, value",
+    )
+      .bind(population, from, to, goal)
+      .all();
+    agg = aggregate(results);
+  }
+  const body = {
+    population,
+    goal,
+    days: LAB_DAYS,
+    updated_at: new Date(now).toISOString(),
+    distribution: (snapshot?.species ?? []).map((s) => ({ id: s.id, name: s.name ?? null, share_bp: s.share_bp, dna: s.dna })),
+    genes: snapshot?.genes ?? {},
+    totals: speciesTotals(agg.species, goal),
+    leaderboard: leaderboard(agg.alleles, goal),
+  };
+  const res = new Response(JSON.stringify(body), {
+    headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=60, s-maxage=${LAB_TTL}` },
+  });
+  ctx.waitUntil(caches.default.put(key, res.clone()));
+  return res;
 }

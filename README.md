@@ -58,6 +58,10 @@ npx wrangler secret put STATS_TOKEN    # bearer token of GET /natsel/stats
 - `GET /natsel/stats?population=default&from=YYYY-MM-DDTHH&to=YYYY-MM-DDTHH&dim=country` with
   `Authorization: Bearer <STATS_TOKEN>` returns sums by species and by allele; `dim` is one of
   `country`, `device`, `source`, `utm`, `lang`, `path`.
+  `group=day|hour` adds daily or hourly series; `goal=click:<name>` picks the conversion (default: the `GOAL`
+  variable, else `click:github`).
+- `GET /natsel/lab` is public: the last 30 days' allele leaderboard and the current distribution, for the
+  `/lab/` page (`docs/lab.md`, `docs/assets/js/natsel-lab.js`). Edge-cached for 5 minutes.
 
 Manual deploy from a laptop:
 
