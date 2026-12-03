@@ -36,6 +36,8 @@ extra_css:
 extra_javascript:
   - path: assets/js/natsel.js
     type: module
+  - path: assets/js/natsel-events.js
+    type: module
 
 markdown_extensions:
   - admonition

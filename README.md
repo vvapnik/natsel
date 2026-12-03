@@ -17,6 +17,8 @@ winning genes get merged and their flag removed.
 | `diagrams/` | TakeSix sources of the site diagrams; rendered HTML goes to `docs/assets/diagrams/`. |
 | `mkdocs.yml` | Site config (MkDocs Material). |
 | `wrangler.jsonc` | Cloudflare Worker that serves the built site (`site/`) at natsel.vapnik.de. |
+| `src/` | The edge Worker: Breeder (`breeder.js`) and statistics (`events.js`); pure logic in `*-core.js`. |
+| `migrations/` | D1 schema of the statistics: hourly aggregates only. |
 | `redirect/` | Stub published to GitHub Pages: the old vvapnik.github.io/natsel/ redirects to the new address. |
 | `.github/workflows/deploy.yml` | Builds the site with `mkdocs build --strict`, deploys it with wrangler, publishes the redirect stub. |
 
@@ -41,6 +43,21 @@ deploys it from GitHub Actions. One-time setup:
 3. Add repository secrets (Settings → Secrets and variables → Actions):
    `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (Workers & Pages overview, right column).
 4. GitHub Pages stays enabled with source **GitHub Actions**: it serves only the redirect stub.
+
+Statistics (hourly aggregates in D1, collected without consent: no IP, no User-Agent, no visitor id is stored).
+One-time setup, the API token needs D1 edit rights for the migration:
+
+```bash
+npx wrangler d1 create natsel-events   # put the database_id into wrangler.jsonc
+npx wrangler d1 migrations apply natsel-events --remote
+npx wrangler secret put STATS_TOKEN    # bearer token of GET /natsel/stats
+```
+
+- The Breeder counts a `view` when it serves a page; the page sends clicks, genes shown, scroll depth and visible
+  time to `POST /natsel/e` (`docs/assets/js/natsel-events.js`). The species is always decided by the server.
+- `GET /natsel/stats?population=default&from=YYYY-MM-DDTHH&to=YYYY-MM-DDTHH&dim=country` with
+  `Authorization: Bearer <STATS_TOKEN>` returns sums by species and by allele; `dim` is one of
+  `country`, `device`, `source`, `utm`, `lang`, `path`.
 
 Manual deploy from a laptop:
 

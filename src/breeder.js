@@ -5,6 +5,8 @@
 // Fail safe: any problem -> the page as built, where every gene shows its first (default) allele.
 
 import { COOKIE, SALT_PREFIX, decide, ensureSalt, modeOf, readCookie, utcDay, visitorKey } from "./breeder-core.js";
+import { ENDPOINT, STATS_PATH } from "./events-core.js";
+import { countsAsView, handleBeacon, handleStats, recordView } from "./events.js";
 
 const YEAR = 365 * 24 * 3600;
 const EDGE_TTL = 300; // seconds a rendered (page, species, snapshot version) stays in the edge cache
@@ -108,8 +110,8 @@ async function render(request, env, ctx) {
   const { population, snapshot, mode, decision: d } = await assign(request, env);
   const species = d.species?.id ?? "control";
 
-  // Edge cache keyed by (page, species, snapshot version); previews of raw dna are not cached.
-  const cacheable = request.method === "GET" && !(d.preview && !d.species);
+  // Edge cache keyed by (page, species, snapshot version); previews are not cached (the page marks them as such).
+  const cacheable = request.method === "GET" && !d.preview;
   const key = new Request(
     `${url.origin}${url.pathname}?__natsel=${encodeURIComponent(`${population}:${species}:${snapshot?.version ?? 0}`)}`,
   );
@@ -122,6 +124,8 @@ async function render(request, env, ctx) {
     if (!type.includes("text/html")) return asset;
     const genes = Object.fromEntries(d.genotype);
     const natsel = { breeder: true, population, assignment: mode, species: d.species?.id ?? null, dna: d.dna, genes };
+    // A preview is not a visitor of the species: the page sends no events (natsel-events.js).
+    if (d.preview) natsel.preview = true;
     const body = await rewrite(asset, { genotype: d.genotype, natsel }).text();
     html = new Response(body, asset);
     html.headers.delete("ETag"); // the static file's ETag does not describe the rewritten page
@@ -129,6 +133,9 @@ async function render(request, env, ctx) {
     html.headers.set("Cache-Control", `public, s-maxage=${EDGE_TTL}`);
     if (cacheable && asset.status === 200) ctx.waitUntil(caches.default.put(key, html.clone()));
   }
+
+  // Exposure of the species (TASK-70.9): hourly counters only, after the response is on its way.
+  if (countsAsView(request, d, html.status)) ctx.waitUntil(recordView(request, env, { population, decision: d }));
 
   const out = new Response(html.body, html);
   out.headers.set("Cache-Control", "private, no-cache");
@@ -155,10 +162,16 @@ export default {
 
   async fetch(request, env, ctx) {
     try {
+      const { pathname } = new URL(request.url);
+      if (pathname === ENDPOINT) return await handleBeacon(request, env, ctx, assign);
+      if (pathname === STATS_PATH) return await handleStats(request, env);
       if (request.method !== "GET" && request.method !== "HEAD") return env.ASSETS.fetch(request);
       return await render(request, env, ctx);
     } catch (e) {
       console.error("breeder: falling back to defaults", e);
+      // A failed beacon or export is dropped quietly; it never reaches the static assets.
+      const { pathname } = new URL(request.url);
+      if (pathname === ENDPOINT || pathname === STATS_PATH) return new Response(null, { status: 503 });
       return env.ASSETS.fetch(request);
     }
   },

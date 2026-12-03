@@ -15,12 +15,20 @@
     // Written by natsel-control: `population:<id>` -> traffic distribution snapshot.
     { "binding": "DISTRIBUTIONS", "id": "58e5ae8dc1dc4863a4d46590bc669962" }
   ],
+  // Statistics (TASK-70.9): hourly aggregates only, see migrations/. Create once: wrangler d1 create natsel-events,
+  // then wrangler d1 migrations apply natsel-events --remote.
+  "d1_databases": [
+    { "binding": "EVENTS", "database_name": "natsel-events", "database_id": "da4838fb-1a6e-43a3-8481-703a1a900447", "migrations_dir": "migrations" }
+  ],
+  // Client beacons per IP hash per edge location: 30 a minute is far above what one reader sends.
+  "ratelimits": [{ "name": "EVENTS_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
   // ASSIGNMENT (TASK-70.17): "hash" (default) keeps a visitor in one species for a UTC day by HMAC(daily salt, IP + UA),
   // nothing stored on the device; "cookie" uses the signed dna cookie for a year.
   "vars": { "POPULATION": "default", "ASSIGNMENT": "hash" },
   // Hourly: create today's and tomorrow's daily salts (KV `salt:<YYYY-MM-DD>`, expire an hour after their day).
   "triggers": { "crons": ["0 * * * *"] },
   // Secret DNA_SECRET signs the dna cookie (wrangler secret put DNA_SECRET). Without it everybody sees the control.
+  // Secret STATS_TOKEN guards GET /natsel/stats (wrangler secret put STATS_TOKEN). Without it the export answers 401.
   "routes": [{ "pattern": "natsel.vapnik.de", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false

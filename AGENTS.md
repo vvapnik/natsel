@@ -23,6 +23,13 @@ Notes for AI coding agents working in this repository.
   (`run_worker_first` in `wrangler.jsonc`). Any failure must serve the page as built (first alleles).
   Local run: `mkdocs build`, `.dev.vars` with `DNA_SECRET=...`, seed local KV, `npx wrangler dev --test-scheduled`
   (`curl /__scheduled` creates the salts; `--var ASSIGNMENT:cookie` for the cookie mode).
+- Statistics (TASK-70.9, `src/events.js`, pure logic in `src/events-core.js`, client `docs/assets/js/natsel-events.js`):
+  hourly counters in D1 (`EVENTS`, schema in `migrations/`) keyed by hour, population, species, genotype, metric,
+  dimension and value. Collected without consent, so never store an IP, a User-Agent, a visitor id, a full URL or a
+  time finer than an hour; dimensions keep only derived values. The Breeder counts `view` per served page; clients
+  send other metrics to `POST /natsel/e` (same origin only), whose species always comes from `assign()`.
+  `GET /natsel/stats` (Bearer `STATS_TOKEN`) exports sums by species and allele. Local: `wrangler d1 migrations apply
+  natsel-events --local`, `STATS_TOKEN` in `.dev.vars`.
 - Gene registration (TASK-70.16): genes are registered from the code, never by hand or by a skill.
   `scripts/scan-genes.mjs` scans the built `site/` (`data-gene` HTML and `gene("x.y", [...])` calls) and fails the
   build on a contract error; after a successful deploy `scripts/register-genes.mjs` posts the manifest to
