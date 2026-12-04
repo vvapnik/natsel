@@ -17,6 +17,7 @@ import {
   leaderboard,
   parseBeacon,
   rowsFor,
+  alleleSeries,
   series,
   speciesTotals,
   utcHour,
@@ -148,7 +149,8 @@ const json = (body, status = 200) =>
 /**
  * GET /natsel/stats?population=all&from=YYYY-MM-DDTHH&to=YYYY-MM-DDTHH&dim=country&group=day&goal=click:github
  * Bearer STATS_TOKEN. `from` inclusive (default: 7 days ago), `to` exclusive (default: next hour), `dim` optional.
- * `group` (day|hour) adds `series[species][bucket][metric]` of the totals. Without a dim the answer also has the
+ * `group` (day|hour) adds `series[species][bucket][metric]` of the totals and `allele_series[gene][allele][bucket]`
+ * (view, goal, shown). Without a dim the answer also has the
  * allele `leaderboard` and species `totals` for `goal` (default: the GOAL variable, else click:github).
  * `population=*` sums every population (with dim=match: the population map, TASK-70.20).
  * For the selection Cron (TASK-70.10) and the panel (TASK-70.11).
@@ -183,13 +185,14 @@ export async function handleStats(request, env, now = Date.now()) {
   if (group) {
     const len = group === "day" ? 10 : 13;
     const { results: rows } = await env.EVENTS.prepare(
-      `SELECT species, substr(hour, 1, ${len}) AS bucket, metric, SUM(n) AS n FROM stats ` +
-        "WHERE (population = ? OR ?) AND hour >= ? AND hour < ? AND dim = '' GROUP BY species, bucket, metric",
+      `SELECT species, genotype, substr(hour, 1, ${len}) AS bucket, metric, SUM(n) AS n FROM stats ` +
+        "WHERE (population = ? OR ?) AND hour >= ? AND hour < ? AND dim = '' GROUP BY species, genotype, bucket, metric",
     )
       .bind(population, every ? 1 : 0, from, to)
       .all();
     out.group = group;
     out.series = series(rows);
+    out.allele_series = alleleSeries(rows, goal);
   }
   return json(out);
 }

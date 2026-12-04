@@ -339,7 +339,7 @@ test("Worker: no D1 binding -> pages still render, beacons are accepted and drop
 
 // ---------- leaderboard, series, public lab (TASK-70.11) ----------
 
-import { leaderboard, series, speciesTotals, wilson } from "../src/events-core.js";
+import { alleleSeries, leaderboard, series, speciesTotals, wilson } from "../src/events-core.js";
 import { colorSlots, parseGenotype } from "../docs/assets/js/natsel-lab.js";
 
 test("wilson: interval around the rate, null without trials", () => {
@@ -387,6 +387,9 @@ test("Worker: stats with group=day has series, leaderboard and totals; bad group
   assert.equal(body.goal, "click:github");
   assert.equal(Object.values(body.series[sp])[0].view, 1);
   assert.equal(body.totals[0].conversions, 1);
+  const allele = snapshot.species.find((x) => x.id === sp).dna.match(/hero\.cta=(\d)/)[1];
+  const [day] = Object.values(body.allele_series["hero.cta"][allele]);
+  assert.deepEqual(day, { view: 1, "click:github": 1 }); // click:concept is not the goal
   assert.ok(body.leaderboard.some((r) => r.gene === "hero.cta" && r.views === 1 && r.conversions === 1));
   const concept = await (await breeder.fetch(new Request(`${url}?goal=click:concept`, auth), env, ctx)).json();
   assert.equal(concept.totals[0].conversions, 1);
@@ -411,4 +414,18 @@ test("Worker: public /natsel/lab has the distribution and the leaderboard, nothi
   assert.equal(cta.shown, 1);
   assert.ok(!JSON.stringify(body).includes("1.2.3.4"));
   assert.equal((await breeder.fetch(new Request("https://natsel.test/natsel/lab", { method: "POST" }), env, ctx)).status, 405);
+});
+
+test("alleleSeries: view and goal per allele, shown only for its own gene", () => {
+  const rows = [
+    { species: "a", genotype: "x.y=0;z.w=1", bucket: "d1", metric: "view", n: 4 },
+    { species: "b", genotype: "x.y=1;z.w=1", bucket: "d1", metric: "view", n: 2 },
+    { species: "a", genotype: "x.y=0;z.w=1", bucket: "d1", metric: "click:github", n: 1 },
+    { species: "a", genotype: "x.y=0;z.w=1", bucket: "d1", metric: "gene:x.y", n: 3 },
+    { species: "a", genotype: "x.y=0;z.w=1", bucket: "d1", metric: "scroll:50", n: 9 },
+  ];
+  assert.deepEqual(alleleSeries(rows, "click:github"), {
+    "x.y": { 0: { d1: { view: 4, "click:github": 1, shown: 3 } }, 1: { d1: { view: 2 } } },
+    "z.w": { 1: { d1: { view: 6, "click:github": 1 } } },
+  });
 });

@@ -137,6 +137,8 @@ function* walk(dir) {
  * Merges occurrences into one manifest and checks the contract.
  * `found` is `[{ name, alleles, source }]`. Returns `{ genes: [{ name, alleles, sources }], errors: [string] }`.
  */
+export const MAX_ALLELES = 4;
+
 export function merge(found) {
   const byName = new Map();
   const errors = [];
@@ -147,6 +149,11 @@ export function merge(found) {
     }
     if (g.alleles.length < 2) {
       errors.push(`${g.source}: gene ${g.name} has ${g.alleles.length} allele(s), needs at least two`);
+      continue;
+    }
+    // The panel and /lab/ name alleles A, C, G, T (TASK-70.21).
+    if (g.alleles.length > MAX_ALLELES) {
+      errors.push(`${g.source}: gene ${g.name} has ${g.alleles.length} alleles, at most ${MAX_ALLELES} (A, C, G, T)`);
       continue;
     }
     const prev = byName.get(g.name);

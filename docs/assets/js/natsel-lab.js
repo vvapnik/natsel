@@ -34,7 +34,9 @@ export function parseGenotype(dna) {
   return out;
 }
 
-const chip = (allele, title) => h("span", { class: `ns-lab-chip a${allele % 4}`, title }, allele);
+/** Alleles are named by letters, as in the control panel: A (the first, Wildtype's), C, G, T. */
+export const letter = (allele) => "ACGT"[allele] ?? String(allele);
+const chip = (allele, title) => h("span", { class: `ns-lab-chip a${allele % 4}`, title }, letter(allele));
 const label = (genes, gene, allele) => genes?.[gene]?.[allele] || "";
 const name = (s) => s?.name || s?.id || "Wildtype";
 
@@ -125,7 +127,7 @@ function board(data) {
           [...byGene].map(([gene, list]) => [
             h("tr", { class: "ns-lab-gene-row" }, h("td", { colspan: 7 }, h("code", {}, gene))),
             list.map((r) => h("tr", {},
-              h("td", {}, chip(r.allele), " ", label(data.genes, r.gene, r.allele) || (r.allele === 0 ? "default" : `allele ${r.allele}`)),
+              h("td", {}, chip(r.allele), " ", label(data.genes, r.gene, r.allele) || `allele ${letter(r.allele)}`),
               h("td", { class: "num hide-sm" }, int(r.views)),
               h("td", { class: "num hide-sm" }, int(r.shown)),
               h("td", { class: "num hide-sm" }, int(r.conversions)),

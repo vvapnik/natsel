@@ -32,9 +32,11 @@ test('merge checks the contract and dedupes genes across files', () => {
     { name: 'a.b', alleles: ['x', 'y', 'z'], source: 'app.js' },
     { name: 'Bad', alleles: ['x', 'y'], source: 'p.html' },
     { name: 'c.d', alleles: ['x'], source: 'p.html' },
+    { name: 'e.f', alleles: ['1', '2', '3', '4', '5'], source: 'p.html' },
   ]);
   assert.deepEqual(genes, [{ name: 'a.b', alleles: ['x', 'y'], sources: ['index.html', 'why/index.html'] }]);
-  assert.equal(errors.length, 3);
+  assert.equal(errors.length, 4);
+  assert.match(errors[3], /at most 4/);
 });
 
 test('label truncates long text', () => {

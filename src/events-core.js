@@ -252,3 +252,23 @@ export function series(rows) {
   for (const r of rows) bump(out, [r.species, r.bucket, r.metric], Number(r.n) || 0);
   return out;
 }
+
+/**
+ * Per-allele series for the gene modal of the panel (TASK-70.21): `out[gene][allele][bucket]` with `view`, the goal
+ * and `shown` (the gene's block on screen). Rows carry `genotype`, like those of aggregate().
+ */
+export function alleleSeries(rows, goal) {
+  const out = {};
+  for (const r of rows) {
+    const shownGene = r.metric.startsWith("gene:") ? r.metric.slice(5) : null;
+    if (!shownGene && r.metric !== "view" && r.metric !== goal) continue;
+    for (const part of String(r.genotype ?? "").split(";")) {
+      const eq = part.indexOf("=");
+      if (eq <= 0) continue;
+      const gene = part.slice(0, eq);
+      if (shownGene && shownGene !== gene) continue;
+      bump(out, [gene, part.slice(eq + 1), r.bucket, shownGene ? "shown" : r.metric], Number(r.n) || 0);
+    }
+  }
+  return out;
+}
