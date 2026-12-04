@@ -10,6 +10,7 @@
 // `sp` is not a valid gene name, so the client SDK (parseDna) ignores it.
 
 import { parseDna } from "../docs/assets/js/natsel.js";
+import { BASE_ID } from "./populations-core.js";
 
 export const COOKIE = "dna";
 export const MODES = ["hash", "cookie"];
@@ -153,7 +154,9 @@ export function readCookie(header, name) {
 export async function decide({ snapshot, cookie, preview, userAgent, secret, mode = DEFAULT_MODE, visitor, random = Math.random }) {
   const hashMode = modeOf(mode) === "hash";
   const clearCookie = hashMode && !!cookie;
-  const control = { species: null, genotype: new Map(), dna: "", setCookie: null, clearCookie, preview: false };
+  // No species: every gene shows allele A, which is what the base species (Wildtype) is; `base` names it for statistics.
+  const base = typeof snapshot?.base?.id === "string" ? snapshot.base.id : BASE_ID;
+  const control = { species: null, base, genotype: new Map(), dna: "", setCookie: null, clearCookie, preview: false };
   try {
     const list = snapshot?.species ?? [];
     const byId = new Map(list.map((s) => [s.id, s]));

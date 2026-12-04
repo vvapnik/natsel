@@ -24,10 +24,11 @@
   "ratelimits": [{ "name": "EVENTS_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
   // ASSIGNMENT (TASK-70.17): "hash" (default) keeps a visitor in one species for a UTC day by HMAC(daily salt, IP + UA),
   // nothing stored on the device; "cookie" uses the signed dna cookie for a year.
-  "vars": { "POPULATION": "default", "ASSIGNMENT": "hash" },
+  // Populations (TASK-70.20) come from KV `populations`, written by natsel-control; without it everybody is in `all`.
+  "vars": { "ASSIGNMENT": "hash" },
   // Hourly: create today's and tomorrow's daily salts (KV `salt:<YYYY-MM-DD>`, expire an hour after their day).
   "triggers": { "crons": ["0 * * * *"] },
-  // Secret DNA_SECRET signs the dna cookie (wrangler secret put DNA_SECRET). Without it everybody sees the control.
+  // Secret DNA_SECRET signs the dna cookie (wrangler secret put DNA_SECRET). Without it everybody sees Wildtype (every allele A).
   // Secret STATS_TOKEN guards GET /natsel/stats (wrangler secret put STATS_TOKEN). Without it the export answers 401.
   "routes": [{ "pattern": "natsel.vapnik.de", "custom_domain": true }],
   "workers_dev": false,

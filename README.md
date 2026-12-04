@@ -55,9 +55,11 @@ npx wrangler secret put STATS_TOKEN    # bearer token of GET /natsel/stats
 
 - The Breeder counts a `view` when it serves a page; the page sends clicks, genes shown, scroll depth and visible
   time to `POST /natsel/e` (`docs/assets/js/natsel-events.js`). The species is always decided by the server.
-- `GET /natsel/stats?population=default&from=YYYY-MM-DDTHH&to=YYYY-MM-DDTHH&dim=country` with
+- `GET /natsel/stats?population=all&from=YYYY-MM-DDTHH&to=YYYY-MM-DDTHH&dim=country` with
   `Authorization: Bearer <STATS_TOKEN>` returns sums by species and by allele; `dim` is one of
-  `country`, `device`, `source`, `utm`, `lang`, `path`.
+  `country`, `device`, `source`, `utm`, `lang`, `path`, `match`. `match` (views only) is every population other
+  than `all` whose rule the visitor matches, e.g. `de+mobile`, or `none`; with `population=*` (all populations
+  summed) it gives the population map.
   `group=day|hour` adds daily or hourly series; `goal=click:<name>` picks the conversion (default: the `GOAL`
   variable, else `click:github`).
 - `GET /natsel/lab` is public: the last 30 days' allele leaderboard and the current distribution, for the

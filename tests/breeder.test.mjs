@@ -16,6 +16,7 @@ import {
   visitorKey,
 } from "../src/breeder-core.js";
 import breeder, { assign } from "../src/breeder.js";
+import { choosePopulation, matchOf, matchRule } from "../src/populations-core.js";
 
 const secret = "test-secret";
 const cookieMode = { mode: "cookie" };
@@ -239,8 +240,8 @@ test("cron creates today's and tomorrow's salts", async () => {
 
 function fakeEnv(mode) {
   const kv = fakeKV();
-  kv.m.set("population:default", { value: snapshot }); // get(..., { type: "json" }) returns the object as is
-  return { DISTRIBUTIONS: kv, DNA_SECRET: secret, POPULATION: "default", ASSIGNMENT: mode };
+  kv.m.set("population:all", { value: snapshot }); // get(..., { type: "json" }) returns the object as is
+  return { DISTRIBUTIONS: kv, DNA_SECRET: secret, ASSIGNMENT: mode };
 }
 
 const req = (headers = {}, path = "/") =>
@@ -269,4 +270,28 @@ test("assign: cookie mode sets the cookie, and the cookie decides next time", as
   const next = await assign(req({ Cookie: `dna=${encodeURIComponent(first.decision.setCookie)}`, "CF-Connecting-IP": "9.9.9.9" }), env);
   assert.equal(next.decision.species.id, first.decision.species.id);
   assert.equal(next.decision.setCookie, null);
+});
+
+// ---------- populations (TASK-70.20) ----------
+
+test("populations: first matching rule wins, all catches the rest, a broken index means all", () => {
+  const index = [
+    { id: "de-mobile", priority: 10, rule: { device: ["mobile"], country: ["DE"] } },
+    { id: "mobile", priority: 100, rule: { device: ["mobile", "tablet"] } },
+    { id: "all", priority: 1000000, rule: {} },
+  ];
+  assert.equal(choosePopulation(index, { device: "mobile", country: "DE" }), "de-mobile");
+  assert.equal(choosePopulation(index, { device: "tablet", country: "DE" }), "mobile");
+  assert.equal(choosePopulation(index, { device: "desktop", country: "DE" }), "all");
+  assert.equal(choosePopulation(index.slice(0, 2), { device: "desktop", country: "DE" }), "all");
+  for (const broken of [null, {}, "x", [null], [{ rule: {} }]]) assert.equal(choosePopulation(broken, { device: "mobile" }), "all");
+  assert.equal(matchOf(index, { device: "mobile", country: "DE" }), "de-mobile+mobile");
+  assert.equal(matchOf(index, { device: "desktop", country: "FR" }), "none");
+  assert.equal(matchRule(null, {}), false);
+});
+
+test("decide: no species -> the snapshot's base species names the fallback, else wildtype", async () => {
+  const withBase = { ...snapshot, base: { id: "sp-wild", name: "Wildtype", dna: "" } };
+  assert.equal((await decide({ snapshot: withBase, userAgent: "Googlebot/2.1", secret, visitor: "k" })).base, "sp-wild");
+  assert.equal((await decide({ snapshot: null, secret, visitor: "k" })).base, "wildtype");
 });

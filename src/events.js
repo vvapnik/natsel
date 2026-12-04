@@ -4,8 +4,10 @@
 // Fail safe: statistics never break a page. Without the EVENTS binding nothing is recorded.
 
 import { isBot } from "./breeder-core.js";
+import { ALL, BASE_ID } from "./populations-core.js";
 import {
   DEFAULT_GOAL,
+  STATS_DIMS,
   aggregate,
   dimsOf,
   isGoal,
@@ -24,9 +26,9 @@ const UPSERT =
   "INSERT INTO stats (hour, population, species, genotype, metric, dim, value, n) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
   "ON CONFLICT (population, hour, species, genotype, metric, dim, value) DO UPDATE SET n = n + excluded.n";
 
-/** Species and genotype columns of an assignment decision. */
+/** Species and genotype columns of an assignment decision; no species means the base species (Wildtype). */
 const who = (decision) => ({
-  species: decision.species?.id ?? "control",
+  species: decision.species?.id ?? decision.base ?? BASE_ID,
   genotype: decision.species?.dna ?? "",
 });
 
@@ -50,7 +52,7 @@ export function countsAsView(request, decision, status) {
 }
 
 /** Exposure of a species: called by the Breeder after it served an HTML page. */
-export async function recordView(request, env, { population, decision }, now = Date.now()) {
+export async function recordView(request, env, { population, decision, match }, now = Date.now()) {
   try {
     const url = new URL(request.url);
     const dims = dimsOf({
@@ -62,6 +64,7 @@ export async function recordView(request, env, { population, decision }, now = D
       path: url.pathname,
       siteHost: url.hostname,
     });
+    if (match) dims.match = match;
     await writeRows(env, rowsFor({ hour: utcHour(now), population, ...who(decision), metrics: ["view"], dims }));
   } catch (e) {
     console.error("events: view not recorded", e?.message);
@@ -143,10 +146,11 @@ const json = (body, status = 200) =>
   });
 
 /**
- * GET /natsel/stats?population=default&from=YYYY-MM-DDTHH&to=YYYY-MM-DDTHH&dim=country&group=day&goal=click:github
+ * GET /natsel/stats?population=all&from=YYYY-MM-DDTHH&to=YYYY-MM-DDTHH&dim=country&group=day&goal=click:github
  * Bearer STATS_TOKEN. `from` inclusive (default: 7 days ago), `to` exclusive (default: next hour), `dim` optional.
  * `group` (day|hour) adds `series[species][bucket][metric]` of the totals. Without a dim the answer also has the
  * allele `leaderboard` and species `totals` for `goal` (default: the GOAL variable, else click:github).
+ * `population=*` sums every population (with dim=match: the population map, TASK-70.20).
  * For the selection Cron (TASK-70.10) and the panel (TASK-70.11).
  */
 export async function handleStats(request, env, now = Date.now()) {
@@ -154,12 +158,13 @@ export async function handleStats(request, env, now = Date.now()) {
   if (!(await authorized(request, env))) return json({ error: "unauthorized" }, 401);
   if (!env.EVENTS) return json({ error: "no storage" }, 503);
   const q = new URL(request.url).searchParams;
-  const population = q.get("population") || env.POPULATION || "default";
+  const population = q.get("population") || ALL;
+  const every = population === "*";
   const from = q.get("from") || utcHour(now - 7 * 24 * 3600 * 1000);
   const to = q.get("to") || utcHour(now + 3600 * 1000);
   const dim = q.get("dim") || "";
   if (!isHour(from) || !isHour(to)) return json({ error: "from/to must be YYYY-MM-DDTHH (UTC)" }, 400);
-  if (dim && !["country", "device", "source", "utm", "lang", "path"].includes(dim)) {
+  if (dim && !STATS_DIMS.includes(dim)) {
     return json({ error: "unknown dim" }, 400);
   }
   const group = q.get("group") || "";
@@ -168,9 +173,9 @@ export async function handleStats(request, env, now = Date.now()) {
   if (!isGoal(goal)) return json({ error: "goal must be click:<name>" }, 400);
   const { results } = await env.EVENTS.prepare(
     "SELECT species, genotype, metric, value, SUM(n) AS n FROM stats " +
-      "WHERE population = ? AND hour >= ? AND hour < ? AND dim = ? GROUP BY species, genotype, metric, value",
+      "WHERE (population = ? OR ?) AND hour >= ? AND hour < ? AND dim = ? GROUP BY species, genotype, metric, value",
   )
-    .bind(population, from, to, dim)
+    .bind(population, every ? 1 : 0, from, to, dim)
     .all();
   const agg = aggregate(results, dim);
   const out = { population, from, to, dim: dim || null, goal, ...agg };
@@ -179,9 +184,9 @@ export async function handleStats(request, env, now = Date.now()) {
     const len = group === "day" ? 10 : 13;
     const { results: rows } = await env.EVENTS.prepare(
       `SELECT species, substr(hour, 1, ${len}) AS bucket, metric, SUM(n) AS n FROM stats ` +
-        "WHERE population = ? AND hour >= ? AND hour < ? AND dim = '' GROUP BY species, bucket, metric",
+        "WHERE (population = ? OR ?) AND hour >= ? AND hour < ? AND dim = '' GROUP BY species, bucket, metric",
     )
-      .bind(population, from, to)
+      .bind(population, every ? 1 : 0, from, to)
       .all();
     out.group = group;
     out.series = series(rows);
@@ -198,7 +203,7 @@ const LAB_TTL = 300; // seconds the public lab summary stays in the edge cache
  */
 export async function handleLab(request, env, ctx, now = Date.now()) {
   if (request.method !== "GET") return empty(405);
-  const population = env.POPULATION || "default";
+  const population = ALL; // the public page shows the base population
   const goal = isGoal(env.GOAL) ? env.GOAL : DEFAULT_GOAL;
   const key = new Request(`${new URL(request.url).origin}/natsel/lab?__p=${encodeURIComponent(population)}`);
   const hit = await caches.default.match(key);

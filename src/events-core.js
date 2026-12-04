@@ -95,7 +95,11 @@ export function isPrefetch(headers) {
 // ---------- rows ----------
 
 /** Which dimensions a metric is broken down by. Every metric also gets the total (dim ""). */
-export const dimsFor = (metric) => (metric === "view" || metric.startsWith("click:") ? SERVER_DIMS : ["path"]);
+/** `match` (TASK-70.20): the populations whose rules the visitor matches; on views only, it is what the map needs. */
+export const MATCH_DIM = "match";
+export const STATS_DIMS = [...SERVER_DIMS, MATCH_DIM];
+export const dimsFor = (metric) =>
+  metric === "view" ? [...SERVER_DIMS, MATCH_DIM] : metric.startsWith("click:") ? SERVER_DIMS : ["path"];
 
 /**
  * Counter rows for one request. `metrics` is a list of metric names (each counted once), `dims` from dimsOf.
@@ -112,7 +116,7 @@ export function rowsFor({ hour, population, species, genotype, metrics, dims }) 
   for (const metric of metrics) {
     if (!isMetric(metric)) continue;
     add(metric, "", "");
-    for (const dim of dimsFor(metric)) add(metric, dim, dims[dim]);
+    for (const dim of dimsFor(metric)) if (dims[dim] != null) add(metric, dim, dims[dim]);
   }
   return [...rows.values()];
 }

@@ -36,7 +36,7 @@ export function parseGenotype(dna) {
 
 const chip = (allele, title) => h("span", { class: `ns-lab-chip a${allele % 4}`, title }, allele);
 const label = (genes, gene, allele) => genes?.[gene]?.[allele] || "";
-const name = (s) => s?.name || s?.id || "control";
+const name = (s) => s?.name || s?.id || "Wildtype";
 
 function you(data, slots) {
   const n = window.natsel ?? {};
@@ -50,8 +50,8 @@ function you(data, slots) {
     mine
       ? h("div", {}, h("span", { class: `ns-lab-dot s${slots.get(mine.id)}` }), h("strong", {}, name(mine)),
           " ", h("span", { class: "ns-lab-muted" }, `· ${pct(mine.share_bp / 10000, 0)} of traffic`))
-      : h("div", {}, h("strong", {}, "The default version"), " ",
-          h("span", { class: "ns-lab-muted" }, n.preview ? "(a preview link)" : "(every gene shows its first allele)")),
+      : h("div", {}, h("strong", {}, n.preview ? "A preview" : "Wildtype"), " ",
+          h("span", { class: "ns-lab-muted" }, n.preview ? "(a preview link)" : "(the base species: every gene shows its first allele)")),
     genes.length > 0 &&
       h("div", { class: "ns-lab-genes" },
         genes.map((g) => h("span", { class: "ns-lab-gene" }, chip(genotype[g], label(data.genes, g, genotype[g])),
@@ -70,7 +70,7 @@ function distribution(data, slots) {
     { class: "ns-lab-card" },
     h("h3", {}, "Traffic between species, now"),
     list.length === 0
-      ? h("p", { class: "ns-lab-muted" }, "No species have traffic yet: everybody sees the default version.")
+      ? h("p", { class: "ns-lab-muted" }, "No species have traffic yet: everybody sees Wildtype, the base species.")
       : [
           h("div", { class: "ns-lab-stack", role: "img", "aria-label": list.map((s) => `${name(s)} ${pct(s.share_bp / 10000, 0)}`).join(", ") },
             list.map((s) => h("div", {

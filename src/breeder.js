@@ -2,17 +2,27 @@
 // strictly by the population's distribution from KV (written by natsel-control) and serves HTML with
 // that species' alleles already in place. Non-HTML requests never reach it (see run_worker_first).
 //
-// Fail safe: any problem -> the page as built, where every gene shows its first (default) allele.
+// Fail safe: any problem -> the page as built, where every gene shows its first allele (A): the base species,
+// Wildtype. Its statistics are written under Wildtype's id (TASK-70.20).
 
 import { COOKIE, SALT_PREFIX, decide, ensureSalt, modeOf, readCookie, utcDay, visitorKey } from "./breeder-core.js";
-import { ENDPOINT, LAB_PATH, STATS_PATH } from "./events-core.js";
+import { ENDPOINT, LAB_PATH, STATS_PATH, countryOf, deviceOf } from "./events-core.js";
 import { countsAsView, handleBeacon, handleLab, handleStats, recordView } from "./events.js";
+import { ALL, INDEX_KEY, choosePopulation, matchOf } from "./populations-core.js";
 
 const YEAR = 365 * 24 * 3600;
 const EDGE_TTL = 300; // seconds a rendered (page, species, snapshot version) stays in the edge cache
 
-/** Population of a visitor. POC: one population for everybody; segments come later. */
-const populationFor = (_request, env) => env.POPULATION || "default";
+async function loadIndex(env) {
+  try {
+    return await env.DISTRIBUTIONS.get(INDEX_KEY, { type: "json", cacheTtl: 30 });
+  } catch {
+    return null;
+  }
+}
+
+/** What the population rules look at. */
+const traitsOf = (request) => ({ device: deviceOf(request.headers.get("User-Agent")), country: countryOf(request.cf) });
 
 async function loadSnapshot(env, population) {
   try {
@@ -50,7 +60,10 @@ async function loadSalt(env, now = Date.now()) {
  */
 export async function assign(request, env) {
   const url = new URL(request.url);
-  const population = populationFor(request, env);
+  const index = await loadIndex(env);
+  const traits = traitsOf(request);
+  // Without the index (natsel-control never published it) everybody is in `all`.
+  const population = choosePopulation(index, traits, ALL);
   const mode = modeOf(env.ASSIGNMENT);
   const userAgent = request.headers.get("User-Agent") ?? "";
   const [snapshot, visitor] = await Promise.all([
@@ -68,7 +81,7 @@ export async function assign(request, env) {
     mode,
     visitor,
   });
-  return { population, snapshot, mode, decision };
+  return { population, snapshot, mode, decision, match: matchOf(index, traits) };
 }
 
 const escapeScript = (s) => s.replace(/</g, "\\u003c");
@@ -107,8 +120,8 @@ function rewrite(response, { genotype, natsel }) {
 
 async function render(request, env, ctx) {
   const url = new URL(request.url);
-  const { population, snapshot, mode, decision: d } = await assign(request, env);
-  const species = d.species?.id ?? "control";
+  const { population, snapshot, mode, decision: d, match } = await assign(request, env);
+  const species = d.species?.id ?? d.base;
 
   // Edge cache keyed by (page, species, snapshot version); previews are not cached (the page marks them as such).
   const cacheable = request.method === "GET" && !d.preview;
@@ -123,7 +136,9 @@ async function render(request, env, ctx) {
     const type = asset.headers.get("content-type") ?? "";
     if (!type.includes("text/html")) return asset;
     const genes = Object.fromEntries(d.genotype);
-    const natsel = { breeder: true, population, assignment: mode, species: d.species?.id ?? null, dna: d.dna, genes };
+    const natsel = { breeder: true, population, assignment: mode, species, dna: d.dna, genes };
+    // No species was decided (bot, no secret, empty population, error): the visitor sees the base species.
+    if (!d.species) natsel.fallback = true;
     // A preview is not a visitor of the species: the page sends no events (natsel-events.js).
     if (d.preview) natsel.preview = true;
     const body = await rewrite(asset, { genotype: d.genotype, natsel }).text();
@@ -135,7 +150,7 @@ async function render(request, env, ctx) {
   }
 
   // Exposure of the species (TASK-70.9): hourly counters only, after the response is on its way.
-  if (countsAsView(request, d, html.status)) ctx.waitUntil(recordView(request, env, { population, decision: d }));
+  if (countsAsView(request, d, html.status)) ctx.waitUntil(recordView(request, env, { population, decision: d, match }));
 
   const out = new Response(html.body, html);
   out.headers.set("Cache-Control", "private, no-cache");

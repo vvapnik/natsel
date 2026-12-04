@@ -142,11 +142,10 @@ function fakeD1() {
 }
 
 function fakeEnv(extra = {}) {
-  const kv = new Map([["population:default", snapshot]]);
+  const kv = new Map([["population:all", snapshot]]);
   return {
     DISTRIBUTIONS: { get: async (k) => kv.get(k) ?? null, put: async (k, v) => kv.set(k, v) },
     DNA_SECRET: secret,
-    POPULATION: "default",
     EVENTS: fakeD1(),
     STATS_TOKEN: "stats-token",
     ASSETS: {
@@ -195,7 +194,8 @@ test("Worker: a page view writes the exposure; nothing about the visitor is stor
   assert.equal(res.status, 200);
   await ctx.done();
   const rows = all(env);
-  assert.equal(rows.length, 7);
+  assert.equal(rows.length, 8);
+  assert.ok(rows.some((r) => r.dim === "match" && r.value === "none")); // no populations index: only `all`
   const species = res.headers.get("X-Natsel-Species");
   assert.ok(rows.every((r) => r.species === species && r.metric === "view" && r.n === 1));
   assert.ok(rows.some((r) => r.dim === "utm" && r.value === "newsletter"));
@@ -207,6 +207,63 @@ test("Worker: a page view writes the exposure; nothing about the visitor is stor
   await breeder.fetch(page("/"), env, again);
   await again.done();
   assert.equal(env.EVENTS.db.prepare("SELECT n FROM stats WHERE dim = '' AND metric = 'view'").get().n, 2);
+});
+
+test("Worker: population by rule (first by priority, all last) and the match dimension of every matching rule", async () => {
+  const env = fakeEnv();
+  const index = [
+    { id: "de", priority: 10, rule: { country: ["DE"] } },
+    { id: "mobile", priority: 100, rule: { device: ["mobile", "tablet"] } },
+    { id: "all", priority: 1000000, rule: {} },
+  ];
+  await env.DISTRIBUTIONS.put("populations", index);
+  await env.DISTRIBUTIONS.put("population:mobile", { ...snapshot, population: "mobile" });
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148";
+  const visit = async (headers, cf) => {
+    const req = page("/", headers);
+    if (cf) Object.defineProperty(req, "cf", { value: cf });
+    const ctx = fakeCtx();
+    const res = await breeder.fetch(req, env, ctx);
+    await ctx.done();
+    return res;
+  };
+  await visit({ "User-Agent": iphone }, { country: "DE" }); // de wins by priority, matches both
+  await visit({ "User-Agent": iphone }, { country: "FR" }); // mobile
+  await visit({}, { country: "FR" }); // desktop elsewhere: all
+  const views = env.EVENTS.db
+    .prepare("SELECT population, value, n FROM stats WHERE metric = 'view' AND dim = 'match' ORDER BY population")
+    .all()
+    .map((r) => ({ ...r }));
+  assert.deepEqual(views, [
+    { population: "all", value: "none", n: 1 },
+    { population: "de", value: "de+mobile", n: 1 },
+    { population: "mobile", value: "mobile", n: 1 },
+  ]);
+
+  // The population map: every population together, by the match dimension.
+  const auth = { headers: { Authorization: "Bearer stats-token" } };
+  const map = await (await breeder.fetch(new Request("https://natsel.test/natsel/stats?population=*&dim=match", auth), env, fakeCtx())).json();
+  const sum = (v) => Object.values(map.species).reduce((t, byValue) => t + (byValue[v]?.view ?? 0), 0);
+  assert.deepEqual([sum("none"), sum("de+mobile"), sum("mobile")], [1, 1, 1]);
+  const onlyAll = await (await breeder.fetch(new Request("https://natsel.test/natsel/stats?dim=match", auth), env, fakeCtx())).json();
+  assert.equal(Object.values(onlyAll.species).reduce((t, b) => t + Object.keys(b).length, 0), 1);
+});
+
+test("Worker: without a decided species the visitor sees Wildtype and its statistics go to Wildtype", async () => {
+  const withBase = { ...snapshot, base: { id: "sp-wild", name: "Wildtype", dna: "hero.cta=0" } };
+  for (const [env, expected] of [
+    [fakeEnv({ DNA_SECRET: undefined }), "wildtype"], // no secret, no base in the snapshot
+    [fakeEnv({ DNA_SECRET: undefined, DISTRIBUTIONS: { get: async (k) => (k === "population:all" ? withBase : null) } }), "sp-wild"],
+    [fakeEnv({ DISTRIBUTIONS: { get: async () => { throw new Error("kv down"); } } }), "wildtype"],
+  ]) {
+    const ctx = fakeCtx();
+    const res = await breeder.fetch(page("/"), env, ctx);
+    await ctx.done();
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("X-Natsel-Species"), expected);
+    // The page itself is the one as built (every allele A); HTMLRewriter is a pass-through in these tests.
+    assert.deepEqual([...new Set(all(env).map((r) => `${r.population}/${r.species}`))], [`all/${expected}`]);
+  }
 });
 
 test("Worker: previews, bots and prefetches are not exposures", async () => {
