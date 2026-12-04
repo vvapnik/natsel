@@ -123,10 +123,10 @@ async function render(request, env, ctx) {
   const { population, snapshot, mode, decision: d, match } = await assign(request, env);
   const species = d.species?.id ?? d.base;
 
-  // Edge cache keyed by (page, species, snapshot version); previews are not cached (the page marks them as such).
+  // Edge cache keyed by (page, species, snapshot version), the fallback apart from Wildtype chosen by distribution; previews are not cached (the page marks them as such).
   const cacheable = request.method === "GET" && !d.preview;
   const key = new Request(
-    `${url.origin}${url.pathname}?__natsel=${encodeURIComponent(`${population}:${species}:${snapshot?.version ?? 0}`)}`,
+    `${url.origin}${url.pathname}?__natsel=${encodeURIComponent(`${population}:${species}${d.species ? "" : ":fallback"}:${snapshot?.version ?? 0}`)}`,
   );
   let html = cacheable ? await caches.default.match(key) : undefined;
   const cacheStatus = html ? "hit" : "miss";
